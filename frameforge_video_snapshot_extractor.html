@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FrameForge — Client-Side Video Snapshot Extractor</title>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            studio: {
+              950: '#09090b',
+              900: '#121215',
+              850: '#18181c',
+              800: '#202026',
+              700: '#2e2e38',
+              accent: '#6366f1',
+              accentHover: '#4f46e5',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- JSZip for bulk download -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body class="bg-studio-950 text-zinc-100 font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200">
+
+  <!-- Top Navigation Header -->
+  <header class="border-b border-zinc-800/80 bg-studio-900/80 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <i data-lucide="film" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            FrameForge
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">STUDIO</span>
+          </h1>
+          <p class="text-xs text-zinc-400 hidden sm:block">High-precision video frame & snapshot extractor</p>
+        </div>
+      </div>
+
+      <!-- Privacy Badge -->
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium">
+        <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
+        <span class="hidden md:inline">100% Local Browser Processing — Files Never Leave Your Device</span>
+        <span class="md:hidden">Local & Private</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+    
+    <!-- Toast Notification Banner (Replaces alert) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Step 1: Upload Zone (Visible when no video is loaded, or togglable) -->
+    <section id="upload-section" class="mb-8">
+      <div id="drop-zone" class="relative group border-2 border-dashed border-zinc-700/80 hover:border-indigo-500/70 bg-studio-900/50 hover:bg-studio-900 rounded-2xl p-8 sm:p-14 text-center transition-all duration-200 cursor-pointer">
+        <input type="file" id="video-input" accept="video/*" class="hidden" />
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-zinc-800/80 group-hover:bg-indigo-500/10 border border-zinc-700/80 group-hover:border-indigo-500/30 flex items-center justify-center transition-colors">
+          <i data-lucide="upload-cloud" class="w-8 h-8 text-zinc-400 group-hover:text-indigo-400 transition-colors"></i>
+        </div>
+        <h2 class="text-lg sm:text-xl font-semibold text-white mb-2">Drop your video file here, or click to browse</h2>
+        <p class="text-sm text-zinc-400 max-w-md mx-auto mb-5">
+          Supports MP4, WebM, MOV, MKV, and other browser-playable formats. Extraction runs locally using hardware-accelerated HTML5 Canvas.
+        </p>
+        <button type="button" id="browse-btn" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium shadow-lg shadow-indigo-600/20 transition-all">
+          <i data-lucide="folder-open" class="w-4 h-4"></i>
+          Select Video File
+        </button>
+      </div>
+    </section>
+
+    <!-- Step 2: Studio Workspace (Hidden until video is uploaded) -->
+    <div id="workspace-section" class="hidden space-y-8">
+      
+      <!-- Top Grid: Video Preview & Extraction Controls -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        <!-- Left Column: Video Preview & Metadata (7 cols) -->
+        <div class="lg:col-span-7 bg-studio-900 border border-zinc-800/80 rounded-2xl overflow-hidden shadow-xl">
+          <div class="px-4 py-3 border-b border-zinc-800/80 flex items-center justify-between gap-2 bg-studio-850/60">
+            <div class="flex items-center gap-2 min-w-0">
+              <i data-lucide="video" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+              <span id="video-filename" class="text-sm font-medium text-zinc-200 truncate">video.mp4</span>
+            </div>
+            <button id="change-video-btn" type="button" class="text-xs px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium transition-colors shrink-0 flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+              Change Video
+            </button>
+          </div>
+
+          <!-- Video Player Container -->
+          <div class="relative bg-black aspect-video flex items-center justify-center">
+            <video id="preview-video" controls class="w-full h-full max-h-[460px] object-contain" playsinline></video>
+          </div>
+
+          <!-- Video Specs Bar -->
+          <div class="grid grid-cols-3 divide-x divide-zinc-800/80 border-t border-zinc-800/80 bg-studio-850/40 text-center">
+            <div class="p-3">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-medium">Duration</div>
+              <div id="meta-duration" class="text-sm font-mono font-semibold text-zinc-200 mt-0.5">00:00.0</div>
+            </div>
+            <div class="p-3">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-medium">Resolution</div>
+              <div id="meta-resolution" class="text-sm font-mono font-semibold text-zinc-200 mt-0.5">— × —</div>
+            </div>
+            <div class="p-3">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-500 font-medium">File Size</div>
+              <div id="meta-filesize" class="text-sm font-mono font-semibold text-zinc-200 mt-0.5">— MB</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Extraction Configuration Panel (5 cols) -->
+        <div class="lg:col-span-5 bg-studio-900 border border-zinc-800/80 rounded-2xl p-5 sm:p-6 shadow-xl space-y-5">
+          <div class="flex items-center justify-between border-b border-zinc-800/80 pb-3.5">
+            <h3 class="text-base font-semibold text-white flex items-center gap-2">
+              <i data-lucide="sliders" class="w-4 h-4 text-indigo-400"></i>
+              Extraction Settings
+            </h3>
+            <span id="estimated-count-badge" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/20">
+              ~0 frames
+            </span>
+          </div>
+
+          <!-- Capture Mode Tabs -->
+          <div>
+            <label class="block text-xs font-medium text-zinc-400 mb-2">Capture Mode</label>
+            <div class="grid grid-cols-2 gap-2 p-1 bg-studio-950 rounded-xl border border-zinc-800">
+              <button type="button" id="mode-interval-btn" class="py-2 px-3 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow transition-all">
+                By Time Interval
+              </button>
+              <button type="button" id="mode-count-btn" class="py-2 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-all">
+                Total Frame Count
+              </button>
+            </div>
+          </div>
+
+          <!-- Mode A: Interval Input -->
+          <div id="interval-input-group">
+            <div class="flex items-center justify-between mb-1.5">
+              <label for="interval-seconds" class="text-xs font-medium text-zinc-300">Interval (seconds)</label>
+              <div class="flex gap-1">
+                <button type="button" data-preset="0.5" class="preset-btn text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">0.5s</button>
+                <button type="button" data-preset="1" class="preset-btn text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">1s</button>
+                <button type="button" data-preset="5" class="preset-btn text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">5s</button>
+                <button type="button" data-preset="10" class="preset-btn text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">10s</button>
+              </div>
+            </div>
+            <div class="relative">
+              <input type="number" id="interval-seconds" value="1" min="0.05" step="0.05" class="w-full bg-studio-950 border border-zinc-700/80 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-sm font-mono text-white outline-none transition-colors" />
+              <span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500 font-mono">sec</span>
+            </div>
+          </div>
+
+          <!-- Mode B: Total Frame Count Input -->
+          <div id="count-input-group" class="hidden">
+            <label for="total-frames" class="block text-xs font-medium text-zinc-300 mb-1.5">Number of Evenly Spaced Frames</label>
+            <input type="number" id="total-frames" value="10" min="2" max="2000" step="1" class="w-full bg-studio-950 border border-zinc-700/80 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-sm font-mono text-white outline-none transition-colors" />
+          </div>
+
+          <!-- Time Range Controls -->
+          <div class="space-y-3 pt-1">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-medium text-zinc-300">Trim Time Range (seconds)</label>
+              <button type="button" id="reset-range-btn" class="text-[11px] text-indigo-400 hover:text-indigo-300">Reset Full Range</button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+                  <span>Start Time</span>
+                  <button type="button" id="use-current-start" class="text-indigo-400 hover:underline" title="Set to current video player time">Use Player</button>
+                </div>
+                <input type="number" id="start-time" value="0" min="0" step="0.1" class="w-full bg-studio-950 border border-zinc-700/80 focus:border-indigo-500 rounded-xl px-3 py-2 text-sm font-mono text-white outline-none" />
+              </div>
+              <div>
+                <div class="flex justify-between text-[11px] text-zinc-400 mb-1">
+                  <span>End Time</span>
+                  <button type="button" id="use-current-end" class="text-indigo-400 hover:underline" title="Set to current video player time">Use Player</button>
+                </div>
+                <input type="number" id="end-time" value="0" min="0" step="0.1" class="w-full bg-studio-950 border border-zinc-700/80 focus:border-indigo-500 rounded-xl px-3 py-2 text-sm font-mono text-white outline-none" />
+              </div>
+            </div>
+            <!-- Dual Visual Range Sliders -->
+            <div class="space-y-1.5">
+              <input type="range" id="start-slider" min="0" max="100" step="0.1" value="0" class="w-full accent-indigo-500 h-1.5 bg-zinc-800 rounded-lg cursor-pointer" />
+              <input type="range" id="end-slider" min="0" max="100" step="0.1" value="100" class="w-full accent-indigo-500 h-1.5 bg-zinc-800 rounded-lg cursor-pointer" />
+            </div>
+          </div>
+
+          <!-- Output Format, Quality & Prefix -->
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <label for="image-format" class="block text-xs font-medium text-zinc-300 mb-1.5">Image Format</label>
+              <select id="image-format" class="w-full bg-studio-950 border border-zinc-700/80 focus:border-indigo-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none">
+                <option value="image/jpeg">JPEG (.jpg)</option>
+                <option value="image/png">PNG (.png)</option>
+                <option value="image/webp">WebP (.webp)</option>
+              </select>
+            </div>
+            <div>
+              <label for="file-prefix" class="block text-xs font-medium text-zinc-300 mb-1.5">File Prefix</label>
+              <input type="text" id="file-prefix" value="frame_" placeholder="frame_" class="w-full bg-studio-950 border border-zinc-700/80 focus:border-indigo-500 rounded-xl px-3 py-2.5 text-sm font-mono text-white outline-none" />
+            </div>
+          </div>
+
+          <!-- Quality Slider (Active for JPEG/WebP) -->
+          <div id="quality-control-group">
+            <div class="flex justify-between text-xs mb-1.5">
+              <label for="image-quality" class="font-medium text-zinc-300">Compression Quality</label>
+              <span id="quality-value" class="font-mono text-indigo-400 font-semibold">92%</span>
+            </div>
+            <input type="range" id="image-quality" min="10" max="100" value="92" class="w-full accent-indigo-500 h-1.5 bg-zinc-800 rounded-lg cursor-pointer" />
+          </div>
+
+          <!-- Progress Bar Container (Shown during extraction) -->
+          <div id="progress-container" class="hidden bg-studio-950 border border-zinc-800 rounded-xl p-3.5 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span id="progress-status" class="text-indigo-400 font-medium flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-indigo-500 animate-ping"></span>
+                Extracting frames...
+              </span>
+              <span id="progress-counter" class="font-mono text-zinc-300">0 / 0 (0%)</span>
+            </div>
+            <div class="w-full bg-zinc-800 rounded-full h-2 overflow-hidden">
+              <div id="progress-bar" class="bg-gradient-to-r from-indigo-500 to-violet-500 h-full rounded-full transition-all duration-150" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div class="pt-1 flex gap-3">
+            <button type="button" id="extract-btn" class="flex-1 py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition-all">
+              <i data-lucide="camera" class="w-4 h-4"></i>
+              <span>Extract Snapshots</span>
+            </button>
+            <button type="button" id="cancel-btn" class="hidden py-3 px-4 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-all">
+              <i data-lucide="x-circle" class="w-4 h-4"></i>
+              <span>Cancel</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: Captured Snapshots Gallery -->
+      <section id="gallery-section" class="hidden space-y-4 pt-2">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-studio-900 border border-zinc-800/80 rounded-2xl p-4 sm:px-6">
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <i data-lucide="images" class="w-5 h-5 text-indigo-400"></i>
+              Captured Snapshots
+              <span id="gallery-count-badge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">0</span>
+            </h3>
+            <p class="text-xs text-zinc-400 mt-0.5">Click any frame to inspect full-size preview or download individually.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button type="button" id="clear-all-btn" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-rose-950/60 hover:text-rose-300 border border-zinc-700/80 hover:border-rose-800/60 text-zinc-300 text-xs font-medium flex items-center gap-1.5 transition-all">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              Clear All
+            </button>
+            <button type="button" id="download-zip-btn" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg shadow-emerald-600/20 flex items-center gap-1.5 transition-all">
+              <i data-lucide="archive" class="w-4 h-4"></i>
+              <span id="zip-btn-text">Download All as ZIP</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Responsive Grid -->
+        <div id="snapshots-grid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          <!-- Snapshot cards injected dynamically -->
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Full-Resolution Lightbox Preview Modal -->
+  <div id="preview-modal" class="fixed inset-0 z-50 hidden bg-black/90 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6">
+    <div class="relative max-w-5xl w-full bg-studio-900 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
+      <!-- Modal Header -->
+      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between bg-studio-850">
+        <div class="flex items-center gap-3">
+          <span id="modal-filename" class="text-sm font-mono font-semibold text-white">frame_001.jpg</span>
+          <span id="modal-timestamp" class="text-xs font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">00:00.0</span>
+          <span id="modal-dimensions" class="text-xs font-mono text-zinc-400 hidden sm:inline">1920×1080</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" id="modal-download-btn" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium flex items-center gap-1.5 transition-colors">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            Download
+          </button>
+          <button type="button" id="modal-close-btn" class="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors" aria-label="Close modal">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Modal Image Body -->
+      <div class="flex-1 overflow-auto bg-black/60 flex items-center justify-center p-4 relative select-none">
+        <button type="button" id="modal-prev-btn" class="absolute left-3 p-2.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-white shadow-lg transition-all" aria-label="Previous frame">
+          <i data-lucide="chevron-left" class="w-5 h-5"></i>
+        </button>
+        <img id="modal-image" src="" alt="Snapshot preview" class="max-h-[72vh] max-w-full object-contain rounded-lg shadow-lg" />
+        <button type="button" id="modal-next-btn" class="absolute right-3 p-2.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 text-white shadow-lg transition-all" aria-label="Next frame">
+          <i data-lucide="chevron-right" class="w-5 h-5"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Logic -->
+  <script>
+    // Initialize Lucide icons
+    lucide.createIcons();
+
+    // Application State
+    const state = {
+      videoFile: null,
+      videoUrl: null,
+      duration: 0,
+      width: 0,
+      height: 0,
+      captureMode: 'interval', // 'interval' | 'count'
+      isExtracting: false,
+      cancelRequested: false,
+      snapshots: [], // { id, filename, timestamp, formattedTime, width, height, blob, url, sizeBytes }
+      activeModalIndex: -1,
+    };
+
+    // DOM Element References
+    const els = {
+      uploadSection: document.getElementById('upload-section'),
+      workspaceSection: document.getElementById('workspace-section'),
+      dropZone: document.getElementById('drop-zone'),
+      videoInput: document.getElementById('video-input'),
+      browseBtn: document.getElementById('browse-btn'),
+      changeVideoBtn: document.getElementById('change-video-btn'),
+      previewVideo: document.getElementById('preview-video'),
+      videoFilename: document.getElementById('video-filename'),
+      metaDuration: document.getElementById('meta-duration'),
+      metaResolution: document.getElementById('meta-resolution'),
+      metaFilesize: document.getElementById('meta-filesize'),
+
+      // Settings
+      modeIntervalBtn: document.getElementById('mode-interval-btn'),
+      modeCountBtn: document.getElementById('mode-count-btn'),
+      intervalInputGroup: document.getElementById('interval-input-group'),
+      countInputGroup: document.getElementById('count-input-group'),
+      intervalSeconds: document.getElementById('interval-seconds'),
+      totalFrames: document.getElementById('total-frames'),
+      startTime: document.getElementById('start-time'),
+      endTime: document.getElementById('end-time'),
+      startSlider: document.getElementById('start-slider'),
+      endSlider: document.getElementById('end-slider'),
+      resetRangeBtn: document.getElementById('reset-range-btn'),
+      useCurrentStart: document.getElementById('use-current-start'),
+      useCurrentEnd: document.getElementById('use-current-end'),
+      imageFormat: document.getElementById('image-format'),
+      filePrefix: document.getElementById('file-prefix'),
+      qualityControlGroup: document.getElementById('quality-control-group'),
+      imageQuality: document.getElementById('image-quality'),
+      qualityValue: document.getElementById('quality-value'),
+      estimatedCountBadge: document.getElementById('estimated-count-badge'),
+
+      // Extraction & Progress
+      extractBtn: document.getElementById('extract-btn'),
+      cancelBtn: document.getElementById('cancel-btn'),
+      progressContainer: document.getElementById('progress-container'),
+      progressStatus: document.getElementById('progress-status'),
+      progressCounter: document.getElementById('progress-counter'),
+      progressBar: document.getElementById('progress-bar'),
+
+      // Gallery
+      gallerySection: document.getElementById('gallery-section'),
+      galleryCountBadge: document.getElementById('gallery-count-badge'),
+      snapshotsGrid: document.getElementById('snapshots-grid'),
+      clearAllBtn: document.getElementById('clear-all-btn'),
+      downloadZipBtn: document.getElementById('download-zip-btn'),
+      zipBtnText: document.getElementById('zip-btn-text'),
+
+      // Modal
+      previewModal: document.getElementById('preview-modal'),
+      modalFilename: document.getElementById('modal-filename'),
+      modalTimestamp: document.getElementById('modal-timestamp'),
+      modalDimensions: document.getElementById('modal-dimensions'),
+      modalImage: document.getElementById('modal-image'),
+      modalDownloadBtn: document.getElementById('modal-download-btn'),
+      modalCloseBtn: document.getElementById('modal-close-btn'),
+      modalPrevBtn: document.getElementById('modal-prev-btn'),
+      modalNextBtn: document.getElementById('modal-next-btn'),
+    };
+
+    // Utility: Non-blocking Toast Notification
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        info: 'bg-zinc-900 border-zinc-700 text-zinc-100',
+        success: 'bg-emerald-950/90 border-emerald-700/70 text-emerald-200',
+        error: 'bg-rose-950/90 border-rose-700/70 text-rose-200',
+      };
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-medium flex items-center gap-2.5 transition-all duration-300 ${colors[type] || colors.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    // Utility: Format seconds into MM:SS.d or HH:MM:SS.d
+    function formatTimestamp(sec) {
+      const hrs = Math.floor(sec / 3600);
+      const mins = Math.floor((sec % 3600) / 60);
+      const secs = Math.floor(sec % 60);
+      const tenths = Math.floor((sec % 1) * 10);
+      const mm = String(mins).padStart(2, '0');
+      const ss = String(secs).padStart(2, '0');
+      if (hrs > 0) {
+        return `${String(hrs).padStart(2, '0')}:${mm}:${ss}.${tenths}`;
+      }
+      return `${mm}:${ss}.${tenths}`;
+    }
+
+    // Utility: Format bytes into readable MB/KB
+    function formatBytes(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    }
+
+    // Calculate target timestamps based on current settings
+    function computeTargetTimestamps() {
+      const start = Math.max(0, parseFloat(els.startTime.value) || 0);
+      const end = Math.min(state.duration, parseFloat(els.endTime.value) || state.duration);
+      if (end <= start || state.duration <= 0) return [];
+
+      const timestamps = [];
+      if (state.captureMode === 'interval') {
+        const interval = Math.max(0.05, parseFloat(els.intervalSeconds.value) || 1);
+        for (let t = start; t <= end + 0.0001; t += interval) {
+          // Clamp slightly before exact end to avoid black EOF frame in some codecs
+          const safeT = Math.min(t, Math.max(0, state.duration - 0.01));
+          timestamps.push(Number(safeT.toFixed(3)));
+          if (timestamps.length >= 2500) break; // Safety cap
+        }
+      } else {
+        const count = Math.max(2, Math.min(2000, parseInt(els.totalFrames.value, 10) || 10));
+        const span = end - start;
+        for (let i = 0; i < count; i++) {
+          const t = start + (span * i) / (count - 1);
+          const safeT = Math.min(t, Math.max(0, state.duration - 0.01));
+          timestamps.push(Number(safeT.toFixed(3)));
+        }
+      }
+      // Deduplicate identical rounded timestamps
+      return [...new Set(timestamps)];
+    }
+
+    // Update estimated frame badge
+    function updateEstimatedFrames() {
+      const list = computeTargetTimestamps();
+      els.estimatedCountBadge.textContent = `${list.length} frame${list.length === 1 ? '' : 's'}`;
+    }
+
+    // Handle Video File Selection
+    function loadVideoFile(file) {
+      if (!file || !file.type.startsWith('video/')) {
+        showToast('Please select a valid video file (MP4, WebM, MOV, etc.).', 'error');
+        return;
+      }
+
+      if (state.videoUrl) {
+        URL.revokeObjectURL(state.videoUrl);
+      }
+
+      state.videoFile = file;
+      state.videoUrl = URL.createObjectURL(file);
+
+      els.videoFilename.textContent = file.name;
+      els.metaFilesize.textContent = formatBytes(file.size);
+      els.previewVideo.src = state.videoUrl;
+
+      els.previewVideo.onloadedmetadata = () => {
+        state.duration = els.previewVideo.duration;
+        state.width = els.previewVideo.videoWidth;
+        state.height = els.previewVideo.videoHeight;
+
+        els.metaDuration.textContent = formatTimestamp(state.duration);
+        els.metaResolution.textContent = `${state.width} × ${state.height}`;
+
+        // Configure range sliders and inputs
+        const maxDur = Number(state.duration.toFixed(2));
+        els.startTime.max = maxDur;
+        els.endTime.max = maxDur;
+        els.startTime.value = 0;
+        els.endTime.value = maxDur;
+
+        els.startSlider.max = maxDur;
+        els.endSlider.max = maxDur;
+        els.startSlider.value = 0;
+        els.endSlider.value = maxDur;
+
+        updateEstimatedFrames();
+
+        els.uploadSection.classList.add('hidden');
+        els.workspaceSection.classList.remove('hidden');
+        showToast('Video loaded successfully. Ready to extract frames!', 'success');
+      };
+
+      els.previewVideo.onerror = () => {
+        showToast('Unable to decode this video format in your browser.', 'error');
+      };
+    }
+
+    // Drag & Drop + File Input Events
+    els.browseBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      els.videoInput.click();
+    });
+    els.dropZone.addEventListener('click', () => els.videoInput.click());
+    els.changeVideoBtn.addEventListener('click', () => els.videoInput.click());
+
+    els.videoInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        loadVideoFile(e.target.files[0]);
+      }
+    });
+
+    els.dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      els.dropZone.classList.add('border-indigo-500', 'bg-studio-900');
+    });
+
+    els.dropZone.addEventListener('dragleave', () => {
+      els.dropZone.classList.remove('border-indigo-500', 'bg-studio-900');
+    });
+
+    els.dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      els.dropZone.classList.remove('border-indigo-500', 'bg-studio-900');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        loadVideoFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    // Mode Switching
+    els.modeIntervalBtn.addEventListener('click', () => {
+      state.captureMode = 'interval';
+      els.modeIntervalBtn.className = 'py-2 px-3 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow transition-all';
+      els.modeCountBtn.className = 'py-2 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-all';
+      els.intervalInputGroup.classList.remove('hidden');
+      els.countInputGroup.classList.add('hidden');
+      updateEstimatedFrames();
+    });
+
+    els.modeCountBtn.addEventListener('click', () => {
+      state.captureMode = 'count';
+      els.modeCountBtn.className = 'py-2 px-3 rounded-lg text-xs font-medium bg-indigo-600 text-white shadow transition-all';
+      els.modeIntervalBtn.className = 'py-2 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-all';
+      els.countInputGroup.classList.remove('hidden');
+      els.intervalInputGroup.classList.add('hidden');
+      updateEstimatedFrames();
+    });
+
+    // Interval Presets
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        els.intervalSeconds.value = btn.dataset.preset;
+        updateEstimatedFrames();
+      });
+    });
+
+    // Synchronize Sliders and Number Inputs
+    els.startSlider.addEventListener('input', () => {
+      let val = parseFloat(els.startSlider.value);
+      if (val >= parseFloat(els.endTime.value)) {
+        val = Math.max(0, parseFloat(els.endTime.value) - 0.1);
+        els.startSlider.value = val;
+      }
+      els.startTime.value = val.toFixed(1);
+      updateEstimatedFrames();
+    });
+
+    els.endSlider.addEventListener('input', () => {
+      let val = parseFloat(els.endSlider.value);
+      if (val <= parseFloat(els.startTime.value)) {
+        val = Math.min(state.duration, parseFloat(els.startTime.value) + 0.1);
+        els.endSlider.value = val;
+      }
+      els.endTime.value = val.toFixed(1);
+      updateEstimatedFrames();
+    });
+
+    els.startTime.addEventListener('input', () => {
+      els.startSlider.value = els.startTime.value;
+      updateEstimatedFrames();
+    });
+
+    els.endTime.addEventListener('input', () => {
+      els.endSlider.value = els.endTime.value;
+      updateEstimatedFrames();
+    });
+
+    els.intervalSeconds.addEventListener('input', updateEstimatedFrames);
+    els.totalFrames.addEventListener('input', updateEstimatedFrames);
+
+    els.resetRangeBtn.addEventListener('click', () => {
+      const maxDur = Number(state.duration.toFixed(2));
+      els.startTime.value = 0;
+      els.startSlider.value = 0;
+      els.endTime.value = maxDur;
+      els.endSlider.value = maxDur;
+      updateEstimatedFrames();
+    });
+
+    els.useCurrentStart.addEventListener('click', () => {
+      const cur = Number(els.previewVideo.currentTime.toFixed(1));
+      els.startTime.value = cur;
+      els.startSlider.value = cur;
+      updateEstimatedFrames();
+    });
+
+    els.useCurrentEnd.addEventListener('click', () => {
+      const cur = Number(els.previewVideo.currentTime.toFixed(1));
+      els.endTime.value = cur;
+      els.endSlider.value = cur;
+      updateEstimatedFrames();
+    });
+
+    // Format & Quality UI
+    els.imageFormat.addEventListener('change', () => {
+      if (els.imageFormat.value === 'image/png') {
+        els.qualityControlGroup.classList.add('opacity-40', 'pointer-events-none');
+      } else {
+        els.qualityControlGroup.classList.remove('opacity-40', 'pointer-events-none');
+      }
+    });
+
+    els.imageQuality.addEventListener('input', () => {
+      els.qualityValue.textContent = `${els.imageQuality.value}%`;
+    });
+
+    // Core Frame Extraction Engine (Offscreen Video + Canvas)
+    async function extractSnapshots() {
+      if (!state.videoUrl || state.isExtracting) return;
+
+      const timestamps = computeTargetTimestamps();
+      if (timestamps.length === 0) {
+        showToast('Invalid time range. Ensure End Time is greater than Start Time.', 'error');
+        return;
+      }
+
+      state.isExtracting = true;
+      state.cancelRequested = false;
+
+      // UI State for Processing
+      els.extractBtn.disabled = true;
+      els.cancelBtn.classList.remove('hidden');
+      els.progressContainer.classList.remove('hidden');
+      els.gallerySection.classList.remove('hidden');
+
+      const mimeType = els.imageFormat.value;
+      const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+      const quality = parseInt(els.imageQuality.value, 10) / 100;
+      const prefix = (els.filePrefix.value || 'frame_').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+      // Create dedicated offscreen video & canvas so user's preview player isn't disturbed
+      const offscreenVideo = document.createElement('video');
+      offscreenVideo.src = state.videoUrl;
+      offscreenVideo.muted = true;
+      offscreenVideo.playsInline = true;
+      offscreenVideo.preload = 'auto';
+
+      await new Promise((resolve, reject) => {
+        offscreenVideo.onloadeddata = resolve;
+        offscreenVideo.onerror = reject;
+      });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = offscreenVideo.videoWidth;
+      canvas.height = offscreenVideo.videoHeight;
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const padLength = Math.max(3, String(timestamps.length).length);
+      const startIndexOffset = state.snapshots.length;
+
+      for (let i = 0; i < timestamps.length; i++) {
+        if (state.cancelRequested) {
+          showToast('Extraction cancelled.', 'info');
+          break;
+        }
+
+        const targetTime = timestamps[i];
+
+        // Seek offscreen video accurately
+        await new Promise((resolve) => {
+          const onSeeked = () => {
+            offscreenVideo.removeEventListener('seeked', onSeeked);
+            resolve();
+          };
+          offscreenVideo.addEventListener('seeked', onSeeked);
+          offscreenVideo.currentTime = targetTime;
+        });
+
+        // Draw frame to canvas
+        ctx.drawImage(offscreenVideo, 0, 0, canvas.width, canvas.height);
+
+        // Convert canvas to Blob
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
+        const url = URL.createObjectURL(blob);
+        const frameNumber = String(startIndexOffset + i + 1).padStart(padLength, '0');
+        const filename = `${prefix}${frameNumber}.${ext}`;
+
+        const snapshotObj = {
+          id: crypto.randomUUID(),
+          filename,
+          timestamp: targetTime,
+          formattedTime: formatTimestamp(targetTime),
+          width: canvas.width,
+          height: canvas.height,
+          blob,
+          url,
+          sizeBytes: blob.size,
+        };
+
+        state.snapshots.push(snapshotObj);
+        appendSnapshotCard(snapshotObj, state.snapshots.length - 1);
+
+        // Update progress UI
+        const pct = Math.round(((i + 1) / timestamps.length) * 100);
+        els.progressBar.style.width = `${pct}%`;
+        els.progressCounter.textContent = `${i + 1} / ${timestamps.length} (${pct}%)`;
+        els.galleryCountBadge.textContent = state.snapshots.length;
+
+        // Yield briefly to keep UI responsive
+        await new Promise((r) => setTimeout(r, 0));
+      }
+
+      // Cleanup offscreen element
+      offscreenVideo.src = '';
+      offscreenVideo.load();
+
+      state.isExtracting = false;
+      els.extractBtn.disabled = false;
+      els.cancelBtn.classList.add('hidden');
+      els.progressStatus.innerHTML = `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i> <span class="text-emerald-400">Complete</span>`;
+      lucide.createIcons();
+
+      if (!state.cancelRequested) {
+        showToast(`Extracted ${timestamps.length} snapshots successfully!`, 'success');
+      }
+    }
+
+    els.extractBtn.addEventListener('click', extractSnapshots);
+    els.cancelBtn.addEventListener('click', () => {
+      state.cancelRequested = true;
+    });
+
+    // Render Single Snapshot Card in Gallery
+    function appendSnapshotCard(snap, index) {
+      const card = document.createElement('div');
+      card.className = 'group bg-studio-900 border border-zinc-800/90 hover:border-indigo-500/60 rounded-xl overflow-hidden shadow-md transition-all flex flex-col';
+      card.innerHTML = `
+        <div class="relative aspect-video bg-black overflow-hidden cursor-pointer preview-trigger">
+          <img src="${snap.url}" alt="${snap.filename}" loading="lazy" class="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-200" />
+          <div class="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm text-[11px] font-mono text-white border border-white/10">
+            ${snap.formattedTime}
+          </div>
+          <div class="absolute inset-0 bg-indigo-950/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+            <span class="px-3 py-1.5 rounded-lg bg-black/80 text-white text-xs font-medium flex items-center gap-1.5 border border-white/15">
+              <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i> Inspect
+            </span>
+          </div>
+        </div>
+        <div class="p-3 flex items-center justify-between gap-2 bg-studio-900">
+          <div class="min-w-0">
+            <div class="text-xs font-mono font-medium text-zinc-200 truncate" title="${snap.filename}">${snap.filename}</div>
+            <div class="text-[11px] font-mono text-zinc-500">${snap.width}×${snap.height} • ${formatBytes(snap.sizeBytes)}</div>
+          </div>
+          <button type="button" class="download-single-btn p-2 rounded-lg bg-zinc-800 hover:bg-indigo-600 text-zinc-300 hover:text-white transition-colors shrink-0" title="Download ${snap.filename}">
+            <i data-lucide="download" class="w-4 h-4"></i>
+          </button>
+        </div>
+      `;
+
+      // Bind preview click
+      card.querySelector('.preview-trigger').addEventListener('click', () => {
+        const currentIdx = state.snapshots.findIndex((s) => s.id === snap.id);
+        openModal(currentIdx);
+      });
+
+      // Bind individual download
+      card.querySelector('.download-single-btn').addEventListener('click', () => {
+        triggerDownload(snap.url, snap.filename);
+      });
+
+      els.snapshotsGrid.appendChild(card);
+      lucide.createIcons({ root: card });
+    }
+
+    // Trigger File Download
+    function triggerDownload(url, filename) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+
+    // Clear All Snapshots
+    els.clearAllBtn.addEventListener('click', () => {
+      state.snapshots.forEach((s) => URL.revokeObjectURL(s.url));
+      state.snapshots = [];
+      els.snapshotsGrid.innerHTML = '';
+      els.galleryCountBadge.textContent = '0';
+      els.gallerySection.classList.add('hidden');
+      els.progressContainer.classList.add('hidden');
+      showToast('Gallery cleared.', 'info');
+    });
+
+    // Bulk Download All as ZIP using JSZip
+    els.downloadZipBtn.addEventListener('click', async () => {
+      if (state.snapshots.length === 0) return;
+
+      els.downloadZipBtn.disabled = true;
+      els.zipBtnText.textContent = 'Bundling ZIP...';
+
+      try {
+        const zip = new JSZip();
+        state.snapshots.forEach((snap) => {
+          zip.file(snap.filename, snap.blob);
+        });
+
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        const zipUrl = URL.createObjectURL(zipBlob);
+        const baseName = (state.videoFile?.name || 'snapshots').replace(/\.[^/.]+$/, '');
+        triggerDownload(zipUrl, `${baseName}_snapshots.zip`);
+        setTimeout(() => URL.revokeObjectURL(zipUrl), 10000);
+        showToast(`Downloaded ${state.snapshots.length} snapshots as ZIP!`, 'success');
+      } catch (err) {
+        showToast('Failed to generate ZIP archive.', 'error');
+      } finally {
+        els.downloadZipBtn.disabled = false;
+        els.zipBtnText.textContent = 'Download All as ZIP';
+      }
+    });
+
+    // Lightbox Modal Controls
+    function openModal(index) {
+      if (index < 0 || index >= state.snapshots.length) return;
+      state.activeModalIndex = index;
+      const snap = state.snapshots[index];
+
+      els.modalFilename.textContent = snap.filename;
+      els.modalTimestamp.textContent = snap.formattedTime;
+      els.modalDimensions.textContent = `${snap.width} × ${snap.height} (${formatBytes(snap.sizeBytes)})`;
+      els.modalImage.src = snap.url;
+
+      els.previewModal.classList.remove('hidden');
+    }
+
+    function closeModal() {
+      els.previewModal.classList.add('hidden');
+      state.activeModalIndex = -1;
+    }
+
+    els.modalCloseBtn.addEventListener('click', closeModal);
+    els.previewModal.addEventListener('click', (e) => {
+      if (e.target === els.previewModal) closeModal();
+    });
+
+    els.modalPrevBtn.addEventListener('click', () => {
+      if (state.snapshots.length === 0) return;
+      const prev = (state.activeModalIndex - 1 + state.snapshots.length) % state.snapshots.length;
+      openModal(prev);
+    });
+
+    els.modalNextBtn.addEventListener('click', () => {
+      if (state.snapshots.length === 0) return;
+      const next = (state.activeModalIndex + 1) % state.snapshots.length;
+      openModal(next);
+    });
+
+    els.modalDownloadBtn.addEventListener('click', () => {
+      const snap = state.snapshots[state.activeModalIndex];
+      if (snap) triggerDownload(snap.url, snap.filename);
+    });
+
+    // Keyboard navigation for Lightbox Modal
+    document.addEventListener('keydown', (e) => {
+      if (els.previewModal.classList.contains('hidden')) return;
+      if (e.key === 'Escape') closeModal();
+      if (e.key === 'ArrowLeft') els.modalPrevBtn.click();
+      if (e.key === 'ArrowRight') els.modalNextBtn.click();
+    });
+  </script>
+</body>
+</html>
